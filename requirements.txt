@@ -1,0 +1,20 @@
+# Core runtime dependencies for the web app and recipe client
+flask>=3.0
+flask-cors>=4.0
+requests>=2.31
+pandas>=2.0
+numpy>=1.24
+opencv-python>=4.8
+matplotlib>=3.7
+
+# Model weight download helper
+gdown>=5.0
+
+# Deep-learning stack (required for training and ingredient detection).
+# Install a torch build that matches your CUDA version first, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+torch>=2.0
+torchvision>=0.15
+
+# Detectron2 is NOT installable from PyPI. After installing torch, run:
+#   pip install 'git+https://github.com/facebookresearch/detectron2.git'

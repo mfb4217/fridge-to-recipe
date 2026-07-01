@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fridge-to-recipe"
+version = "1.0.0"
+description = "Turn a photo of your fridge into recipe recommendations with object detection and the Spoonacular API."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Matteo Bonsignore" }]
+keywords = ["computer-vision", "object-detection", "detectron2", "retinanet", "flask"]
+
+dependencies = [
+    "flask>=3.0",
+    "flask-cors>=4.0",
+    "requests>=2.31",
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "opencv-python>=4.8",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+# Deep-learning extras. Detectron2 must still be installed from GitHub; see README.
+dl = ["torch>=2.0", "torchvision>=0.15", "gdown>=5.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fridge_to_recipe = ["frontend/*.html"]

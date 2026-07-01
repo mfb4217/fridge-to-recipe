@@ -1,0 +1,35 @@
+# Model weights & datasets (large; download separately)
+models/
+data/
+*.pth
+*.pt
+output_aicook_retinanet/
+models/output_retinanet/
+
+# Runtime artifacts
+uploads/
+.spoonacular_cache/
+*_annotated.*
+*_detections.png
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

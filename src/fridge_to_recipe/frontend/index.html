@@ -1,0 +1,623 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fridge Recipes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        charcoal: { 50: '#f6f6f7', 100: '#e3e3e5', 200: '#c6c6ca', 300: '#a2a2a8', 400: '#7d7d85', 500: '#62626a', 600: '#4d4d54', 700: '#3f3f44', 800: '#35353a', 900: '#2d2d31', 950: '#1a1a1d' },
+                        sage: { 50: '#f4f7f4', 100: '#e3ebe3', 200: '#c8d7c8', 300: '#a3bca3', 400: '#7a9b7a', 500: '#5a7d5a', 600: '#466346', 700: '#3a503a', 800: '#314131', 900: '#29362a' },
+                        electric: { 50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8' },
+                        warm: { 50: '#faf9f7', 100: '#f3f1ed', 200: '#e8e4dc' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        .ingredient-chip { position: relative; }
+        .ingredient-chip .remove-btn {
+            position: absolute; top: -6px; right: -6px;
+            opacity: 0; transition: opacity 0.15s;
+        }
+        .ingredient-chip:hover .remove-btn { opacity: 1; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+        .animate-slide-up { animation: slideUp 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .recipe-feed::-webkit-scrollbar { width: 6px; }
+        .recipe-feed::-webkit-scrollbar-track { background: #e3e3e5; border-radius: 3px; }
+        .recipe-feed::-webkit-scrollbar-thumb { background: #a2a2a8; border-radius: 3px; }
+    </style>
+</head>
+<body class="bg-warm-50 min-h-screen">
+    <div id="app"></div>
+
+    <script>
+        // State
+        let state = {
+            step: 'upload', // upload, ingredients, recipes, detail, api_disabled
+            imageUrl: null,
+            ingredients: [],
+            recipes: [],
+            selectedRecipe: null,
+            isLoading: false,
+            error: null,
+            apiMessage: null, // Message when API is disabled
+            // Recipe preferences
+            dietaryRestrictions: [],
+            cuisine: null,
+            servings: 4,
+            maxMissingIngredients: 5
+        };
+
+        // Render
+        function render() {
+            const app = document.getElementById('app');
+            app.innerHTML = `
+                ${renderHeader()}
+                <main class="max-w-6xl mx-auto px-4 py-8">
+                    ${state.error ? renderError() : ''}
+                    ${state.step === 'upload' ? renderUpload() : ''}
+                    ${state.step === 'ingredients' ? renderIngredients() : ''}
+                    ${state.step === 'recipes' ? renderRecipes() : ''}
+                    ${state.step === 'detail' ? renderDetail() : ''}
+                    ${state.step === 'api_disabled' ? renderAPIDisabled() : ''}
+                </main>
+                ${state.step !== 'upload' ? renderFooter() : ''}
+            `;
+            lucide.createIcons();
+            attachEventListeners();
+        }
+
+        function renderHeader() {
+            return `
+                <header class="bg-white/80 backdrop-blur-sm border-b border-charcoal-100 sticky top-0 z-50">
+                    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-gradient-to-br from-sage-500 to-sage-600 rounded-xl flex items-center justify-center">
+                                <i data-lucide="refrigerator" class="w-5 h-5 text-white"></i>
+                            </div>
+                            <div>
+                                <h1 class="text-lg font-bold text-charcoal-900">Fridge Recipes</h1>
+                                <p class="text-xs text-charcoal-500">AI-powered meal planning</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 px-3 py-1.5 bg-sage-100 rounded-full">
+                            <span class="w-2 h-2 bg-sage-500 rounded-full animate-pulse"></span>
+                            <span class="text-xs font-medium text-sage-700">Powered by Spoonacular</span>
+                        </div>
+                    </div>
+                </header>
+            `;
+        }
+
+        function renderError() {
+            return `
+                <div class="mb-6 flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-xl animate-slide-up">
+                    <i data-lucide="alert-circle" class="w-5 h-5 text-red-500"></i>
+                    <p class="text-sm text-red-700 flex-1">${state.error}</p>
+                    <button onclick="clearError()" class="text-red-500 hover:text-red-700 text-sm font-medium">Dismiss</button>
+                </div>
+            `;
+        }
+
+        function renderUpload() {
+            return `
+                <div class="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
+                    <div class="text-center mb-8">
+                        <h2 class="text-3xl font-bold text-charcoal-900 mb-3">What's in your fridge?</h2>
+                        <p class="text-charcoal-600 max-w-md">Upload a photo and we'll identify ingredients and suggest recipes.</p>
+                    </div>
+                    <div id="dropzone" class="w-full max-w-xl border-2 border-dashed border-charcoal-200 rounded-3xl p-12 text-center cursor-pointer hover:border-sage-400 hover:bg-warm-100 transition-all ${state.isLoading ? 'opacity-50 pointer-events-none' : ''}">
+                        <input type="file" id="fileInput" accept="image/*" class="hidden">
+                        <div class="flex flex-col items-center gap-4">
+                            <div class="w-20 h-20 bg-charcoal-100 rounded-2xl flex items-center justify-center">
+                                ${state.isLoading
+                                    ? '<div class="w-8 h-8 border-3 border-sage-600 border-t-transparent rounded-full animate-spin"></div>'
+                                    : '<i data-lucide="image" class="w-10 h-10 text-charcoal-400"></i>'}
+                            </div>
+                            <div>
+                                <p class="text-lg font-medium text-charcoal-800">${state.isLoading ? 'Analyzing...' : 'Upload your fridge photo'}</p>
+                                <p class="text-sm text-charcoal-500 mt-1">Drag and drop or click to browse</p>
+                            </div>
+                            <p class="text-xs text-charcoal-400">PNG, JPG, GIF, WebP • Max 50MB</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderIngredients() {
+            const chips = state.ingredients.map((ing, i) => `
+                <div class="ingredient-chip inline-flex items-center gap-2 px-4 py-2 bg-sage-100 text-sage-800 rounded-full font-medium text-sm">
+                    <span>${ing}</span>
+                    <button onclick="removeIngredient(${i})" class="remove-btn w-5 h-5 bg-charcoal-700 text-white rounded-full flex items-center justify-center text-xs hover:bg-charcoal-900">
+                        <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            return `
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-fade-in">
+                    <div class="bg-white rounded-2xl shadow-sm p-4">
+                        <div class="rounded-xl overflow-hidden bg-charcoal-100 flex items-center justify-center" style="max-width: 100%; max-height: 70vh;">
+                            <img src="${state.imageUrl}" alt="Your fridge" class="max-w-full max-h-full object-contain">
+                        </div>
+                        <p class="text-center text-sm text-charcoal-500 mt-3">Your uploaded fridge photo</p>
+                    </div>
+                    <div class="bg-white rounded-2xl shadow-sm p-6">
+                        <h2 class="text-lg font-semibold text-charcoal-800 mb-2 flex items-center gap-2">
+                            <span class="w-8 h-8 bg-sage-100 rounded-lg flex items-center justify-center">
+                                <i data-lucide="chef-hat" class="w-4 h-4 text-sage-600"></i>
+                            </span>
+                            Detected Ingredients
+                        </h2>
+                        <p class="text-sm text-charcoal-500 mb-4">Hover over an ingredient to remove it.</p>
+                        <div class="flex flex-wrap gap-2 mb-6 min-h-[100px] p-4 bg-warm-100 rounded-xl">
+                            ${chips || '<p class="text-charcoal-400 text-sm italic">No ingredients yet.</p>'}
+                        </div>
+                        <div class="flex gap-2 mb-6">
+                            <input type="text" id="newIngredient" placeholder="Add an ingredient..."
+                                class="flex-1 px-4 py-3 bg-white border border-charcoal-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500">
+                            <button onclick="addIngredient()" class="px-4 py-3 bg-charcoal-100 text-charcoal-700 rounded-xl hover:bg-charcoal-200">
+                                <i data-lucide="plus" class="w-5 h-5"></i>
+                            </button>
+                        </div>
+
+                        <!-- Recipe Preferences -->
+                        <div class="border-t border-charcoal-200 pt-6 mb-6">
+                            <h3 class="text-sm font-semibold text-charcoal-800 mb-4 flex items-center gap-2">
+                                <i data-lucide="settings" class="w-4 h-4 text-charcoal-500"></i>
+                                Recipe Preferences
+                            </h3>
+
+                            <!-- Dietary Restrictions -->
+                            <div class="mb-4">
+                                <label class="block text-xs font-medium text-charcoal-600 mb-2">Dietary Restrictions</label>
+                                <div class="flex flex-wrap gap-2">
+                                    ${['vegetarian', 'vegan', 'gluten free', 'dairy free', 'ketogenic', 'paleo'].map(diet => `
+                                        <button onclick="toggleDietary('${diet}')"
+                                            class="px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                                                state.dietaryRestrictions.includes(diet)
+                                                    ? 'bg-sage-500 text-white'
+                                                    : 'bg-charcoal-100 text-charcoal-700 hover:bg-charcoal-200'
+                                            }">
+                                            ${diet.charAt(0).toUpperCase() + diet.slice(1)}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </div>
+
+                            <!-- Cuisine Selection -->
+                            <div class="mb-4">
+                                <label class="block text-xs font-medium text-charcoal-600 mb-2">Cuisine Type</label>
+                                <select id="cuisineSelect" onchange="updateCuisine(this.value)"
+                                    class="w-full px-3 py-2 bg-white border border-charcoal-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sage-500">
+                                    <option value="">Any Cuisine</option>
+                                    ${['Italian', 'Mexican', 'Asian', 'Indian', 'Mediterranean', 'American', 'French', 'Japanese', 'Thai', 'Chinese'].map(c => `
+                                        <option value="${c.toLowerCase()}" ${state.cuisine === c.toLowerCase() ? 'selected' : ''}>${c}</option>
+                                    `).join('')}
+                                </select>
+                            </div>
+
+                            <!-- Servings -->
+                            <div class="mb-4">
+                                <label class="block text-xs font-medium text-charcoal-600 mb-2">
+                                    Number of Servings: <span class="font-mono text-sage-600">${state.servings}</span>
+                                </label>
+                                <input type="range" id="servingsSlider" min="1" max="12" value="${state.servings}"
+                                    oninput="updateServings(this.value)"
+                                    class="w-full h-2 bg-charcoal-200 rounded-lg appearance-none cursor-pointer accent-sage-600">
+                                <div class="flex justify-between text-xs text-charcoal-400 mt-1">
+                                    <span>1</span>
+                                    <span>12</span>
+                                </div>
+                            </div>
+
+                            <!-- Max Missing Ingredients -->
+                            <div>
+                                <label class="block text-xs font-medium text-charcoal-600 mb-2">
+                                    Max Missing Ingredients: <span class="font-mono text-sage-600">${state.maxMissingIngredients}</span>
+                                </label>
+                                <input type="range" id="missingSlider" min="0" max="10" value="${state.maxMissingIngredients}"
+                                    oninput="updateMaxMissing(this.value)"
+                                    class="w-full h-2 bg-charcoal-200 rounded-lg appearance-none cursor-pointer accent-sage-600">
+                                <div class="flex justify-between text-xs text-charcoal-400 mt-1">
+                                    <span>0 (use only what you have)</span>
+                                    <span>10</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button onclick="findRecipes()" ${state.ingredients.length === 0 || state.isLoading ? 'disabled' : ''}
+                            class="w-full py-4 bg-electric-600 text-white font-medium rounded-xl hover:bg-electric-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                            ${state.isLoading
+                                ? '<div class="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> Finding recipes...'
+                                : `<i data-lucide="chef-hat" class="w-5 h-5"></i> Find Recipes (${state.ingredients.length} ingredients)`}
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderRecipes() {
+            const cards = state.recipes.map((recipe, i) => `
+                <div onclick="selectRecipe(${i})" class="bg-white rounded-2xl shadow-sm overflow-hidden cursor-pointer hover:shadow-md transition-all animate-slide-up" style="animation-delay: ${i * 50}ms">
+                    <div class="flex flex-col sm:flex-row">
+                        <div class="sm:w-64 h-48 sm:h-auto flex-shrink-0 relative overflow-hidden">
+                            <img src="${recipe.image || ''}" alt="${recipe.title}" class="w-full h-full object-cover">
+                            <div class="absolute top-3 left-3 px-3 py-1 bg-charcoal-900/80 backdrop-blur-sm text-white text-xs font-medium rounded-full flex items-center gap-1.5">
+                                <i data-lucide="globe" class="w-3 h-3"></i>
+                                ${recipe.cuisines?.[0] || 'Global'}
+                            </div>
+                        </div>
+                        <div class="flex-1 p-5">
+                            <h3 class="text-lg font-semibold text-charcoal-900 mb-2 hover:text-sage-700">${recipe.title}</h3>
+                            <div class="flex flex-wrap items-center gap-4 mb-4 text-sm text-charcoal-600">
+                                <div class="flex items-center gap-1.5">
+                                    <i data-lucide="clock" class="w-4 h-4 text-charcoal-400"></i>
+                                    <span class="font-mono text-electric-600">${recipe.ready_in_minutes}</span> min
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <i data-lucide="users" class="w-4 h-4 text-charcoal-400"></i>
+                                    <span class="font-mono text-electric-600">${recipe.servings}</span> servings
+                                </div>
+                            </div>
+                            <div class="flex gap-3 mb-4">
+                                <div class="flex items-center gap-2 px-3 py-1.5 bg-sage-100 rounded-lg">
+                                    <i data-lucide="check" class="w-4 h-4 text-sage-600"></i>
+                                    <span class="text-sm text-sage-800"><span class="font-mono">${recipe.used_ingredient_count}</span> ready</span>
+                                </div>
+                                <div class="flex items-center gap-2 px-3 py-1.5 bg-electric-100 rounded-lg">
+                                    <i data-lucide="shopping-cart" class="w-4 h-4 text-electric-600"></i>
+                                    <span class="text-sm text-electric-800"><span class="font-mono">${recipe.missing_ingredient_count}</span> to buy</span>
+                                </div>
+                            </div>
+                            ${renderDietTags(recipe)}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="animate-fade-in">
+                    <div class="flex items-center justify-between mb-6">
+                        <button onclick="backToIngredients()" class="flex items-center gap-2 text-charcoal-600 hover:text-charcoal-900">
+                            <i data-lucide="arrow-left" class="w-5 h-5"></i> Edit ingredients
+                        </button>
+                        <div class="flex items-center gap-2 px-4 py-2 bg-sage-100 rounded-full">
+                            <i data-lucide="utensils" class="w-4 h-4 text-sage-600"></i>
+                            <span class="text-sm font-medium text-sage-800">${state.recipes.length} recipes</span>
+                        </div>
+                    </div>
+                    <div class="space-y-4 recipe-feed max-h-[calc(100vh-200px)] overflow-y-auto pr-2">
+                        ${cards || '<p class="text-center text-charcoal-500">No recipes found.</p>'}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderDietTags(recipe) {
+            const tags = [];
+            if (recipe.vegan) tags.push('<span class="px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded-full">Vegan</span>');
+            else if (recipe.vegetarian) tags.push('<span class="px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded-full">Vegetarian</span>');
+            if (recipe.gluten_free) tags.push('<span class="px-2 py-0.5 bg-amber-100 text-amber-700 text-xs font-medium rounded-full">Gluten-Free</span>');
+            if (recipe.dairy_free) tags.push('<span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-medium rounded-full">Dairy-Free</span>');
+            return tags.length ? `<div class="flex flex-wrap gap-1.5">${tags.join('')}</div>` : '';
+        }
+
+        function renderDetail() {
+            const r = state.selectedRecipe;
+            const instructions = parseInstructions(r.instructions);
+            const summary = (r.summary || '').replace(/<[^>]*>/g, '').slice(0, 500);
+
+            return `
+                <div class="animate-fade-in">
+                    <button onclick="backToRecipes()" class="flex items-center gap-2 text-charcoal-600 hover:text-charcoal-900 mb-6">
+                        <i data-lucide="arrow-left" class="w-5 h-5"></i> Back to recipes
+                    </button>
+
+                    <div class="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
+                        <div class="grid grid-cols-1 lg:grid-cols-2">
+                            <div class="aspect-[4/3] lg:aspect-auto relative">
+                                <img src="${r.image || ''}" alt="${r.title}" class="w-full h-full object-cover">
+                            </div>
+                            <div class="p-8">
+                                <div class="flex flex-wrap gap-2 mb-3">
+                                    ${(r.cuisines || []).map(c => `<span class="flex items-center gap-1.5 px-3 py-1 bg-charcoal-100 text-charcoal-700 text-sm font-medium rounded-full"><i data-lucide="globe" class="w-3 h-3"></i>${c}</span>`).join('')}
+                                    ${(r.dish_types || []).slice(0, 2).map(t => `<span class="px-3 py-1 bg-sage-100 text-sage-700 text-sm font-medium rounded-full capitalize">${t}</span>`).join('')}
+                                </div>
+                                <h1 class="text-2xl lg:text-3xl font-bold text-charcoal-900 mb-4">${r.title}</h1>
+                                <div class="grid grid-cols-2 gap-4 mb-6">
+                                    <div class="flex items-center gap-3 p-3 bg-warm-100 rounded-xl">
+                                        <i data-lucide="clock" class="w-5 h-5 text-charcoal-500"></i>
+                                        <div><p class="font-mono text-electric-600 text-lg">${r.ready_in_minutes}</p><p class="text-xs text-charcoal-500">minutes</p></div>
+                                    </div>
+                                    <div class="flex items-center gap-3 p-3 bg-warm-100 rounded-xl">
+                                        <i data-lucide="users" class="w-5 h-5 text-charcoal-500"></i>
+                                        <div><p class="font-mono text-electric-600 text-lg">${r.servings}</p><p class="text-xs text-charcoal-500">servings</p></div>
+                                    </div>
+                                    ${r.health_score ? `<div class="flex items-center gap-3 p-3 bg-warm-100 rounded-xl"><i data-lucide="heart" class="w-5 h-5 text-charcoal-500"></i><div><p class="font-mono text-electric-600 text-lg">${Math.round(r.health_score)}</p><p class="text-xs text-charcoal-500">health score</p></div></div>` : ''}
+                                    ${r.price_per_serving ? `<div class="flex items-center gap-3 p-3 bg-warm-100 rounded-xl"><i data-lucide="dollar-sign" class="w-5 h-5 text-charcoal-500"></i><div><p class="font-mono text-electric-600 text-lg">$${(r.price_per_serving / 100).toFixed(2)}</p><p class="text-xs text-charcoal-500">per serving</p></div></div>` : ''}
+                                </div>
+                                ${r.source_url ? `<a href="${r.source_url}" target="_blank" class="inline-flex items-center gap-2 text-electric-600 hover:text-electric-700 text-sm font-medium"><i data-lucide="external-link" class="w-4 h-4"></i>View original</a>` : ''}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="space-y-4">
+                            <div class="bg-white rounded-2xl shadow-sm p-5">
+                                <h2 class="flex items-center gap-2 text-base font-semibold text-charcoal-800 mb-4">
+                                    <div class="w-6 h-6 bg-sage-100 rounded-lg flex items-center justify-center"><i data-lucide="check" class="w-3.5 h-3.5 text-sage-600"></i></div>
+                                    Ingredients You Have
+                                    <span class="ml-auto font-mono text-sage-600">${r.used_ingredient_count}</span>
+                                </h2>
+                                <ul class="space-y-2">
+                                    ${(r.used_ingredients || []).map(i => `<li class="flex items-center gap-2 text-sm text-charcoal-700"><span class="w-1.5 h-1.5 bg-sage-500 rounded-full"></span>${i}</li>`).join('')}
+                                </ul>
+                            </div>
+                            ${(r.missing_ingredients || []).length ? `
+                            <div class="bg-white rounded-2xl shadow-sm p-5">
+                                <h2 class="flex items-center gap-2 text-base font-semibold text-charcoal-800 mb-4">
+                                    <div class="w-6 h-6 bg-electric-100 rounded-lg flex items-center justify-center"><i data-lucide="shopping-cart" class="w-3.5 h-3.5 text-electric-600"></i></div>
+                                    Shopping List
+                                    <span class="ml-auto font-mono text-electric-600">${r.missing_ingredient_count}</span>
+                                </h2>
+                                <ul class="space-y-2">
+                                    ${(r.missing_ingredients || []).map(i => `<li class="flex items-center gap-2 text-sm text-charcoal-700"><span class="w-1.5 h-1.5 bg-electric-500 rounded-full"></span>${i}</li>`).join('')}
+                                </ul>
+                            </div>` : ''}
+                        </div>
+                        <div class="lg:col-span-2 space-y-6">
+                            ${summary ? `<div class="bg-white rounded-2xl shadow-sm p-5"><h2 class="text-lg font-semibold text-charcoal-800 mb-4">About This Recipe</h2><p class="text-charcoal-600 leading-relaxed">${summary}${summary.length >= 500 ? '...' : ''}</p></div>` : ''}
+                            <div class="bg-white rounded-2xl shadow-sm p-5">
+                                <h2 class="text-lg font-semibold text-charcoal-800 mb-4">Instructions</h2>
+                                ${instructions.length ? `
+                                <ol class="space-y-4">
+                                    ${instructions.map(item => item.step === 0
+                                        ? `<li class="text-base font-semibold text-sage-700 py-2">${item.text.replace(/[\[\]]/g, '')}</li>`
+                                        : `<li class="flex gap-4"><span class="flex-shrink-0 w-8 h-8 bg-sage-100 rounded-full flex items-center justify-center font-mono font-medium text-sage-700 text-sm">${item.step}</span><p class="text-charcoal-700 leading-relaxed pt-1">${item.text}</p></li>`
+                                    ).join('')}
+                                </ol>` : '<p class="text-charcoal-500 italic">No detailed instructions available.</p>'}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAPIDisabled() {
+            return `
+                <div class="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in">
+                    <div class="bg-white rounded-2xl shadow-sm p-8 max-w-2xl text-center">
+                        <div class="w-20 h-20 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                            <i data-lucide="clock" class="w-10 h-10 text-amber-600"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-charcoal-900 mb-4">Recipe Service Temporarily Unavailable</h2>
+                        <p class="text-charcoal-600 mb-6 text-lg leading-relaxed">
+                            ${state.apiMessage || "We will be back to you with the recipe soon! Running with some issues on our end."}
+                        </p>
+                        <div class="bg-sage-50 rounded-xl p-4 mb-6">
+                            <p class="text-sm text-sage-800 font-medium mb-2">✓ Ingredients Detected:</p>
+                            <div class="flex flex-wrap gap-2 justify-center">
+                                ${state.ingredients.map(ing => `
+                                    <span class="px-3 py-1 bg-sage-100 text-sage-800 rounded-full text-sm font-medium">${ing}</span>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <div class="flex gap-3 justify-center">
+                            <button onclick="backToIngredients()" class="px-6 py-3 bg-charcoal-100 text-charcoal-700 rounded-xl hover:bg-charcoal-200 font-medium">
+                                <i data-lucide="arrow-left" class="w-4 h-4 inline mr-2"></i> Edit Ingredients
+                            </button>
+                            <button onclick="reset()" class="px-6 py-3 bg-electric-600 text-white rounded-xl hover:bg-electric-700 font-medium">
+                                <i data-lucide="refresh-cw" class="w-4 h-4 inline mr-2"></i> Start Over
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderFooter() {
+            return `
+                <footer class="py-4 px-4 border-t border-charcoal-100 bg-white/50">
+                    <div class="max-w-6xl mx-auto flex justify-center">
+                        <button onclick="reset()" class="flex items-center gap-2 text-sm text-charcoal-500 hover:text-charcoal-700">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Start over
+                        </button>
+                    </div>
+                </footer>
+            `;
+        }
+
+        function parseInstructions(instructions) {
+            if (!instructions) return [];
+            return instructions.split('\n').filter(l => l.trim()).map(line => {
+                const match = line.match(/^(\d+)\.\s*(.+)/);
+                if (match) return { step: parseInt(match[1]), text: match[2].trim() };
+                if (line.startsWith('[') && line.endsWith(']')) return { step: 0, text: line };
+                return null;
+            }).filter(Boolean);
+        }
+
+        // Event handlers
+        function attachEventListeners() {
+            const dropzone = document.getElementById('dropzone');
+            const fileInput = document.getElementById('fileInput');
+            const newIngredientInput = document.getElementById('newIngredient');
+
+            if (dropzone && fileInput) {
+                dropzone.onclick = () => fileInput.click();
+                dropzone.ondragover = e => { e.preventDefault(); dropzone.classList.add('border-sage-500', 'bg-sage-50'); };
+                dropzone.ondragleave = () => dropzone.classList.remove('border-sage-500', 'bg-sage-50');
+                dropzone.ondrop = e => { e.preventDefault(); dropzone.classList.remove('border-sage-500', 'bg-sage-50'); if (e.dataTransfer.files[0]) handleUpload(e.dataTransfer.files[0]); };
+                fileInput.onchange = e => { if (e.target.files[0]) handleUpload(e.target.files[0]); };
+            }
+
+            if (newIngredientInput) {
+                newIngredientInput.onkeydown = e => { if (e.key === 'Enter') addIngredient(); };
+            }
+        }
+
+        // Actions
+        async function handleUpload(file) {
+            state.isLoading = true;
+            state.error = null;
+            render();
+
+            try {
+                const formData = new FormData();
+                formData.append('image', file);
+                const res = await fetch('/api/upload', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Upload failed');
+                state.imageUrl = data.image_url;
+                state.ingredients = data.ingredients;
+                state.step = 'ingredients';
+            } catch (err) {
+                state.error = err.message;
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        function addIngredient() {
+            const input = document.getElementById('newIngredient');
+            const val = input.value.trim().toLowerCase();
+            if (val && !state.ingredients.includes(val)) {
+                state.ingredients.push(val);
+                input.value = '';
+                render();
+            }
+        }
+
+        function removeIngredient(index) {
+            state.ingredients.splice(index, 1);
+            render();
+        }
+
+        function toggleDietary(diet) {
+            const idx = state.dietaryRestrictions.indexOf(diet);
+            if (idx > -1) {
+                state.dietaryRestrictions.splice(idx, 1);
+            } else {
+                state.dietaryRestrictions.push(diet);
+            }
+            render();
+        }
+
+        function updateCuisine(cuisine) {
+            state.cuisine = cuisine || null;
+        }
+
+        function updateServings(servings) {
+            state.servings = parseInt(servings);
+            render();
+        }
+
+        function updateMaxMissing(max) {
+            state.maxMissingIngredients = parseInt(max);
+            render();
+        }
+
+        async function findRecipes() {
+            state.isLoading = true;
+            state.error = null;
+            render();
+
+            try {
+                // Prepare request with preferences
+                const requestBody = {
+                    ingredients: state.ingredients,
+                    n_recipes: 10,
+                    servings: state.servings
+                };
+
+                // Add dietary restrictions (use first one, or combine if API supports it)
+                if (state.dietaryRestrictions.length > 0) {
+                    requestBody.diet = state.dietaryRestrictions[0]; // Primary diet
+                }
+
+                // Add cuisine
+                if (state.cuisine) {
+                    requestBody.cuisine = state.cuisine;
+                }
+
+                const res = await fetch('/api/recipes', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestBody)
+                });
+                const data = await res.json();
+
+                // Check if API is disabled
+                if (data.api_disabled) {
+                    state.error = null;
+                    state.step = 'api_disabled';
+                    state.apiMessage = data.message || "We will be back to you with the recipe soon! Running with some issues on our end.";
+                } else if (!res.ok) {
+                    throw new Error(data.error || 'Failed to fetch recipes');
+                } else {
+                    // Filter recipes by max missing ingredients if needed
+                    let recipes = data.recipes || [];
+                    if (state.maxMissingIngredients >= 0) {
+                        recipes = recipes.filter(r => (r.missing_ingredient_count || 0) <= state.maxMissingIngredients);
+                    }
+
+                    state.recipes = recipes;
+                    state.step = 'recipes';
+                }
+            } catch (err) {
+                state.error = err.message;
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        function selectRecipe(index) {
+            state.selectedRecipe = state.recipes[index];
+            state.step = 'detail';
+            render();
+            window.scrollTo(0, 0);
+        }
+
+        function backToIngredients() { state.step = 'ingredients'; render(); }
+        function backToRecipes() { state.step = 'recipes'; render(); }
+        function clearError() { state.error = null; render(); }
+        function reset() {
+            state = {
+                step: 'upload',
+                imageUrl: null,
+                ingredients: [],
+                recipes: [],
+                selectedRecipe: null,
+                isLoading: false,
+                error: null,
+                apiMessage: null,
+                dietaryRestrictions: [],
+                cuisine: null,
+                servings: 4,
+                maxMissingIngredients: 5
+            };
+            render();
+        }
+
+        // Initial render
+        render();
+    </script>
+</body>
+</html>
