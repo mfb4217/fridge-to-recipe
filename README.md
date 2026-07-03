@@ -1,4 +1,4 @@
-# Fridge-to-Recipe 🥕🍳
+# Fridge-to-Recipe 
 
 Turn a photo of your fridge into recipe recommendations. An object-detection model
 identifies the ingredients you have, and the [Spoonacular API](https://spoonacular.com/food-api)
